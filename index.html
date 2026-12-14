@@ -58,10 +58,8 @@ function write(text, cls) {
 // Called from Python in place of input(): shows the prompt and waits for Enter
 async function readLine(prompt) {
   write(prompt);
-  term.appendChild(line);
   box.focus();
   const value = typed.length ? typed.shift() : await new Promise(r => waiting = r);
-  line.remove();
   write(value + "\n", "echo");
   return value;
 }
@@ -114,6 +112,8 @@ let pyodide;
 async function play() {
   term.textContent = "";
   typed.length = 0;
+  term.appendChild(line);
+  box.focus();
   try {
     const code = await (await fetch("school_escape.py?" + Date.now())).text();
     const ns = pyodide.globals.get("dict")();
@@ -130,6 +130,7 @@ async def _asleep(seconds):
   } catch (err) {
     write("\n" + err + "\n", "err");
   }
+  line.remove();
   const again = document.createElement("button");
   again.textContent = "Play again";
   again.onclick = play;
