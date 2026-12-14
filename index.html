@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Escape the School</title>
+<style>
+  body { margin: 0; background: #111; color: #e6e6e6; font-family: Consolas, Menlo, monospace; }
+  header { padding: 14px 20px; border-bottom: 1px solid #333; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 18px; margin: 0; color: #7CFC9A; }
+  header a { color: #9ab; font-size: 13px; }
+  #term { padding: 16px 20px 40px; white-space: pre-wrap; font-size: 16px; line-height: 1.45; max-width: 900px; }
+  #line { display: inline; }
+  #line input { background: transparent; border: none; outline: none; color: #7CFC9A; font: inherit; width: 60%; caret-color: #7CFC9A; }
+  .echo { color: #7CFC9A; }
+  .err { color: #ff7b7b; }
+  button { background: #7CFC9A; color: #111; border: none; padding: 8px 14px; font: inherit; font-weight: bold; cursor: pointer; border-radius: 4px; margin-top: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Escape the School</h1>
+  <a href="https://github.com/tmad18/school-escape-room/blob/main/school_escape.py">View the Python code</a>
+</header>
+<div id="term">Loading Python in your browser (takes a few seconds)...
+</div>
+
+<script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
+<script>
+const term = document.getElementById("term");
+
+function write(text, cls) {
+  const span = document.createElement("span");
+  if (cls) span.className = cls;
+  span.textContent = text;
+  term.appendChild(span);
+  window.scrollTo(0, document.body.scrollHeight);
+}
+
+// Called from Python in place of input(): shows the prompt and waits for Enter
+function readLine(prompt) {
+  write(prompt);
+  return new Promise(resolve => {
+    const wrap = document.createElement("span");
+    wrap.id = "line";
+    const box = document.createElement("input");
+    box.autocomplete = "off";
+    wrap.appendChild(box);
+    term.appendChild(wrap);
+    box.focus();
+    term.onclick = () => box.focus();
+    box.addEventListener("keydown", e => {
+      if (e.key === "Enter") {
+        const value = box.value;
+        wrap.remove();
+        write(value + "\n", "echo");
+        resolve(value);
+      }
+    });
+  });
+}
+
+// Browsers can't pause for input() directly, so the game's own functions are
+// turned into async functions and input() waits for the player to press Enter.
+function findClose(src, open) {
+  let depth = 0;
+  for (let i = open; i < src.length; i++) {
+    const c = src[i];
+    if (c === '"' || c === "'") {
+      const q = c;
+      i++;
+      while (i < src.length && src[i] !== q) { if (src[i] === "\\") i++; i++; }
+    } else if (c === "#") {
+      while (i < src.length && src[i] !== "\n") i++;
+    } else if (c === "(") depth++;
+    else if (c === ")") { depth--; if (depth === 0) return i; }
+  }
+  return -1;
+}
+
+function makeAsync(src) {
+  const names = [...src.matchAll(/^\s*def\s+(\w+)\s*\(/gm)].map(m => m[1]);
+  src = src.replace(/^(\s*)def\s+/gm, "$1async def ");
+  const callable = new Set([...names, "input"]);
+  const re = new RegExp("(?<![\\w.])(" + [...callable].join("|") + ")\\s*\\(", "g");
+  let out = "", last = 0, m;
+  const edits = [];
+  while ((m = re.exec(src)) !== null) {
+    const before = src.slice(Math.max(0, m.index - 10), m.index);
+    if (/def\s+$/.test(before)) continue;            // the definition itself
+    const open = m.index + m[0].length - 1;
+    const close = findClose(src, open);
+    if (close < 0) continue;
+    edits.push({ start: m.index, open, close, name: m[1] });
+  }
+  // apply from the end so earlier positions stay valid
+  edits.sort((a, b) => b.start - a.start);
+  for (const e of edits) {
+    const fn = e.name === "input" ? "_ainput" : e.name;
+    const args = src.slice(e.open, e.close + 1);
+    src = src.slice(0, e.start) + "(await " + fn + args + ")" + src.slice(e.close + 1);
+  }
+  return src.replace(/time\.sleep\(/g, "await _asleep(");
+}
+
+let pyodide;
+
+async function play() {
+  term.textContent = "";
+  try {
+    const code = await (await fetch("school_escape.py?" + Date.now())).text();
+    const ns = pyodide.globals.get("dict")();
+    await pyodide.runPythonAsync(`
+import js, sys, asyncio
+async def _ainput(prompt=""):
+    sys.stdout.flush()
+    return await js.readLine(str(prompt))
+async def _asleep(seconds):
+    sys.stdout.flush()
+    await asyncio.sleep(seconds)
+`, { globals: ns });
+    await pyodide.runPythonAsync(makeAsync(code), { globals: ns });
+  } catch (err) {
+    write("\n" + err + "\n", "err");
+  }
+  const again = document.createElement("button");
+  again.textContent = "Play again";
+  again.onclick = play;
+  term.appendChild(again);
+}
+
+(async () => {
+  try {
+    pyodide = await loadPyodide();
+    pyodide.setStdout({ batched: s => write(s + "\n") });
+    pyodide.setStderr({ batched: s => write(s + "\n", "err") });
+    play();
+  } catch (err) {
+    write("Couldn't load Python: " + err + "\n", "err");
+  }
+})();
+</script>
+</body>
+</html>
