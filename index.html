@@ -29,35 +29,41 @@
 <script>
 const term = document.getElementById("term");
 
+// One input box that always stays at the bottom, so nothing typed gets lost
+const line = document.createElement("span");
+line.id = "line";
+const box = document.createElement("input");
+box.autocomplete = "off";
+line.appendChild(box);
+const typed = [];
+let waiting = null;
+box.addEventListener("keydown", e => {
+  if (e.key === "Enter") {
+    typed.push(box.value);
+    box.value = "";
+    if (waiting) { const r = waiting; waiting = null; r(typed.shift()); }
+  }
+});
+term.addEventListener("click", () => box.focus());
+
 function write(text, cls) {
   const span = document.createElement("span");
   if (cls) span.className = cls;
   span.textContent = text;
-  term.appendChild(span);
+  if (line.parentNode === term) term.insertBefore(span, line);
+  else term.appendChild(span);
   window.scrollTo(0, document.body.scrollHeight);
 }
 
 // Called from Python in place of input(): shows the prompt and waits for Enter
-function readLine(prompt) {
+async function readLine(prompt) {
   write(prompt);
-  return new Promise(resolve => {
-    const wrap = document.createElement("span");
-    wrap.id = "line";
-    const box = document.createElement("input");
-    box.autocomplete = "off";
-    wrap.appendChild(box);
-    term.appendChild(wrap);
-    box.focus();
-    term.onclick = () => box.focus();
-    box.addEventListener("keydown", e => {
-      if (e.key === "Enter") {
-        const value = box.value;
-        wrap.remove();
-        write(value + "\n", "echo");
-        resolve(value);
-      }
-    });
-  });
+  term.appendChild(line);
+  box.focus();
+  const value = typed.length ? typed.shift() : await new Promise(r => waiting = r);
+  line.remove();
+  write(value + "\n", "echo");
+  return value;
 }
 
 // Browsers can't pause for input() directly, so the game's own functions are
@@ -107,6 +113,7 @@ let pyodide;
 
 async function play() {
   term.textContent = "";
+  typed.length = 0;
   try {
     const code = await (await fetch("school_escape.py?" + Date.now())).text();
     const ns = pyodide.globals.get("dict")();
