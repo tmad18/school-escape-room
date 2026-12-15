@@ -107,6 +107,12 @@ def main():
                 health=health-15
         else:
             if front_office(health):
+                count = 1
+                while count <= 3:
+                    print("Unlocking" + "." * count)
+                    time.sleep(1)
+                    count = count + 1
+                print("The door is OPEN!")
                 progress_bar("Unlocking the doors")
                 escaped=True
             else: 
